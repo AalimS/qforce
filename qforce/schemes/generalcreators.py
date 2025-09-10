@@ -80,7 +80,7 @@ class HessianCalculationCreator(MultipleStructureCalculationCreator):
 
     def parse_main(self, qm):
         results = []
-        for calculation in self._hess.calculations:
+        for calculation in self._calcs.calculations:
             hessian_files = calculation.check()
             results.append(qm.read_hessian(hessian_files))
         self._calcs.results = results
@@ -170,7 +170,7 @@ class HessianCalculationIterCreator(MultipleStructureCalculationIterCreator):
 
     def parse_main(self, qm):
         results = []
-        for calculation in self._hess.calculations:
+        for calculation in self._calcs.calculations:
             hessian_files = calculation.check()
             results.append(qm.read_hessian(hessian_files))
         self._calcs.results = results

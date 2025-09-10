@@ -293,7 +293,7 @@ dihedral_scanner = relaxed_scan :: str :: [relaxed_scan, torsiondrive]
         for i, (coords, atnums) in iterator:
             folder = parent / f'{i}_conformer'
             os.makedirs(folder, exist_ok=True)
-            calculation = self.Calculation(self.sp(software),
+            calculation = self.Calculation(self.sp_name(software,i),
                                            software.read.sp_ec_files,
                                            folder=folder,
                                            software=software.name)

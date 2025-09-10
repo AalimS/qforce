@@ -30,7 +30,6 @@ def calc_morse_bonds(coords, atoms, equ, fconst, force):
     force[atoms[1]] -= f
     return energy
 
-
 @jit(nopython=True)
 def calc_angles(coords, atoms, theta0, fconst, force):
     theta, vec12, vec32, r12, r32 = get_angle(coords[atoms])

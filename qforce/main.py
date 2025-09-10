@@ -13,6 +13,7 @@ from .logger import LoggerExit
 #
 from .schemes import Computations, HessianCreator, CrestCreator
 from .schemes import DihedralCreator
+import numpy as np
 
 
 def runjob(config, job, ext_q=None, ext_lj=None):
@@ -30,9 +31,21 @@ def runjob(config, job, ext_q=None, ext_lj=None):
     mol.setup(config, job, ff_interface, hessian_out, ext_q, ext_lj)
 
     structs = do_all_structs(job, config, qm_interface, mol)
-
+    ###############
+#    mol.qm_minimum_coords = np.asarray(hessian_out.coords, dtype=float)
+#    if getattr(hessian_out, "energy", None) is not None:
+#        mol.qm_minimum_energy = float(hessian_out.energy)
+#        print(mol.qm_minimum_energy)
+    ###############
+#    assert np.allclose(mol.qm_minimum_coords, hessian_out.coords)
     multi_fit(job.logger, config.terms, mol, structs)
     update_morse_term(job, mol)
+    ############################
+#    mol.qm_minimum_coords = np.asarray(hessian_out.coords, dtype=float)
+#    if getattr(hessian_out, "energy", None) is not None:
+#        mol.qm_minimum_energy = float(hessian_out.energy)
+    ############################
+#    assert np.allclose(mol.qm_minimum_coords, hessian_out.coords)
     md_hessian = multi_fit(job.logger, config.terms, mol, structs)
     update_morse_term(job, mol)
 
