@@ -1,21 +1,51 @@
-import subprocess
 import os
+import shutil
+import subprocess
 from pathlib import Path
 from ase.units import Bohr
 import numpy as np
 
+#def compute_gdma(job, gdma_exec, fchk_file):
+#    job.logger.info('Running GDMA...')
+#    curr_dir = os.getcwd()
+#    parts = fchk_file.parts
+#    os.chdir(job.dir)
+#    write_gdma(job.name, Path(*parts[len(parts)-3:]))
+#    run_gdma(gdma_exec)
+#    charges, dipoles, quadrupoles = read_gdma()
+#    os.chdir(curr_dir)
+#    job.logger.info('GDMA done!\n')
+#    return charges, dipoles, quadrupoles
 
 def compute_gdma(job, gdma_exec, fchk_file):
     job.logger.info('Running GDMA...')
-    curr_dir = os.getcwd()
-    parts = fchk_file.parts
-    os.chdir(job.dir)
-    write_gdma(job.name, Path(*parts[len(parts)-3:]))
-    run_gdma(gdma_exec)
-    charges, dipoles, quadrupoles = read_gdma()
-    os.chdir(curr_dir)
-    job.logger.info('GDMA done!\n')
-    return charges, dipoles, quadrupoles
+    fchk_path = Path(fchk_file).resolve()
+    if not fchk_path.exists():
+        raise FileNotFoundError(f"fchk not found: {fchk_path}")
+
+    cwd = Path.cwd()
+    try:
+        os.chdir(job.dir)
+
+        # Create a short local symlink (fallback to copy if symlink not permitted)
+        local_fchk = Path("gdma_input.fchk")
+        if local_fchk.exists() or local_fchk.is_symlink():
+            local_fchk.unlink()
+        try:
+            local_fchk.symlink_to(fchk_path)  # keeps the File line very short
+        except OSError:
+            shutil.copy2(fchk_path, local_fchk)
+
+        write_gdma(job.name, local_fchk.name)
+        run_gdma(gdma_exec)
+
+        charges, dipoles, quadrupoles = read_gdma()
+
+        job.logger.info('GDMA done!\n')
+        return charges, dipoles, quadrupoles
+
+    finally:
+        os.chdir(cwd)
 
 
 def write_gdma(name, fchk_file):
