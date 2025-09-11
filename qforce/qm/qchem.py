@@ -60,10 +60,13 @@ class QChem(QMInterface):
     # Include implicit solvent for the complete parametrization
     solvent_method = :: str, optional
 
+    # Add CMM for the complete parametrization
+    CMM = :: bool, optional
+
     """
 
     _method = ['method', 'dispersion', 'basis', 'cis_n_roots', 'cis_singlets', 'cis_triplets',
-               'cis_state_deriv', 'solvent_method']
+               'cis_state_deriv', 'solvent_method', 'CMM']
     name = 'qchem'
     fileending = 'in'
     has_torsiondrive = False

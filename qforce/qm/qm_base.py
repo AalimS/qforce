@@ -59,6 +59,7 @@ class QMInterface(Colt):
         self.required_charge_files = read.charge_files
         self.required_scan_files = read.scan_files
         self.required_scan_torsiondrive_files = read.scan_torsiondrive_files
+        self.required_eda_files = read.eda_files
 
 
 class Calculator(Colt):
@@ -200,6 +201,8 @@ class WriteABC(ABC):
         # write dihedral atoms
         with open(f'{base}/{job_name}_dihedrals.txt', 'w') as fh:
             fh.write('{} {} {} {}'.format(*scanned_atoms))
+    def eda(self,):
+        ...
 
 
 class ReadABC(ABC):
@@ -462,30 +465,8 @@ class ScanOutput:
 
 class EDAOutput:
     "Store output of an EDA calculation"
-    def setup_eda_calculation(self, folder, coords, atnums, fragments, rem_overrides=None):
-        """
-        Create an EDA calculation in `folder`. Return a Calculation-like object
-        that knows how to `check()` and return produced files.
-        """
-        raise NotImplementedError
-
-    def read_eda(self, files):
-        """
-        Parse EDA output into a dict:
-        {
-          "units": "kcal/mol",  # or "hartree"
-          "fragments": [fragA_idx, fragB_idx],
-          "components": {
-              "elec": float,
-              "pauli": float,
-              "disp": float,
-              "pol": float,
-              "ct": float,
-              "total": float
-          }
-        }
-        """
-        raise NotImplementedError
+    def __init__(self,file,output):
+        ...
 
 
 def scriptify(writer):
