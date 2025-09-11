@@ -460,6 +460,33 @@ class ScanOutput:
             # energies -= energies.min()
         return angles, energies, coords, dipoles
 
+class EDAOutput:
+    "Store output of an EDA calculation"
+    def setup_eda_calculation(self, folder, coords, atnums, fragments, rem_overrides=None):
+        """
+        Create an EDA calculation in `folder`. Return a Calculation-like object
+        that knows how to `check()` and return produced files.
+        """
+        raise NotImplementedError
+
+    def read_eda(self, files):
+        """
+        Parse EDA output into a dict:
+        {
+          "units": "kcal/mol",  # or "hartree"
+          "fragments": [fragA_idx, fragB_idx],
+          "components": {
+              "elec": float,
+              "pauli": float,
+              "disp": float,
+              "pol": float,
+              "ct": float,
+              "total": float
+          }
+        }
+        """
+        raise NotImplementedError
+
 
 def scriptify(writer):
     def wrapper(self, *args, **kwargs):

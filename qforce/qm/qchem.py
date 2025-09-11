@@ -101,6 +101,7 @@ class ReadQChem(ReadABC):
     charge_files = {'out_file': ['${base}.out', '${base}.log']}
     scan_files = {'file_name': ['${base}.out', '${base}.log']}
     scan_torsiondrive_files = {'xyz': ['scan.xyz']}
+    eda_files = {'out_file': ['${base}.out', '${base}.log']}
 
     def hessian(self, config, out_file, fchk_file):
         b_orders, point_charges, dip_ders = [], [], []
@@ -280,6 +281,72 @@ class ReadQChem(ReadABC):
         gradient = np.array(gradient) * Hartree * mol / kJ / Bohr
 
         return energy, gradient, np.array(dipole)*Debye, atomids, np.array(coords)
+    def eda(self, config, out_file):
+        """Parse ALMO-EDA(2) summary. Returns kJ/mol components."""
+        import re
+        with open(out_file, "r", encoding="utf-8", errors="ignore") as fh:
+            txt = fh.read()
+
+        # Helpers
+        def grab(label, block=txt):
+            m = re.search(rf'(?m)^\s*{re.escape(label)}\s*\(.*?\)\s*=\s*([-+0-9.Ee]+)', block)
+            return float(m.group(1)) if m else None
+
+        # Basic EDA (kJ/mol)
+        res = {
+            "units": "kJ/mol",
+            "basic": {
+                "prep": grab("E_prp"),
+                "frozen": grab("E_frz"),
+                "pol": grab("E_pol"),
+                "ct": grab("E_vct"),
+                "total": grab("E_int"),
+            },
+            "frozen_orth": {},
+            "frozen_classical": {},
+            "components": {}  # convenient canonical mapping
+        }
+
+        # Extract Orthogonal Frozen Decomposition block
+        orth_block = re.search(r'(?s)Orthogonal\s+Frozen\s+Decomposition:\s*-+\s*(.*?)\s*-{5,}',
+                               txt, re.IGNORECASE)
+        orth_text = orth_block.group(1) if orth_block else txt
+        res["frozen_orth"] = {
+            "elec": grab("E_elec", orth_text),
+            "pauli": grab("E_pauli", orth_text),
+            "disp": grab("E_disp", orth_text),
+        }
+
+        # Extract Classical Frozen Decomposition block
+        cls_block = re.search(r'(?s)Classical\s+Frozen\s+Decomposition:\s*-+\s*(.*?)\s*-{5,}',
+                              txt, re.IGNORECASE)
+        cls_text = cls_block.group(1) if cls_block else txt
+        res["frozen_classical"] = {
+            "cls_elec": grab("E_cls_elec", cls_text),
+            "mod_pauli": grab("E_mod_pauli", cls_text),
+            "disp": grab("E_disp", cls_text),
+        }
+
+        # Canonical components (orthogonal split + pol + ct + prep/total)
+        res["components"] = {
+            "electrostatics": res["frozen_orth"].get("elec"),
+            "pauli":          res["frozen_orth"].get("pauli"),
+            "dispersion":     res["frozen_orth"].get("disp"),
+            "polarization":   res["basic"].get("pol"),
+            "charge_transfer":res["basic"].get("ct"),
+            "frozen":         res["basic"].get("frozen"),
+            "preparation":    res["basic"].get("prep"),
+            "total":          res["basic"].get("total"),
+            # extras you may want:
+            "classical_electrostatics": res["frozen_classical"].get("cls_elec"),
+            "modified_pauli":           res["frozen_classical"].get("mod_pauli"),
+            # optional derived quantity often called electrostatic penetration:
+            "elec_penetration": (
+                (res["frozen_orth"].get("elec") is not None and res["frozen_classical"].get("cls_elec") is not None)
+                and (res["frozen_orth"]["elec"] - res["frozen_classical"]["cls_elec"]) or None
+            ),
+        }
+        return res
 
     @staticmethod
     def _read_cm5_charges(file):
@@ -314,6 +381,7 @@ class WriteQChem(WriteABC):
     hess_freq_rem = {'jobtype': 'freq', 'cm5': 'true', 'resp_charges': 'true', 'nbo': 2,
                      'iqmol_fchk': 'true', 'vibman_print': 6, 'molden_format': 'true'}
     scan_rem = {'jobtype': 'pes_scan', 'cm5': 'true', 'resp_charges': 'true', 'sym_ignore': 'true', 'symmetry': 'false'}
+    eda_rem = {'jobtype': 'eda2':'2'}
 
     def opt(self, file, job_name, settings, coords, atnums):
         self._write_molecule(file, job_name, atnums, coords, settings.charge, settings.multiplicity)
@@ -370,6 +438,20 @@ class WriteQChem(WriteABC):
             self._write_job_setting(file, job_name, settings, self.scan_rem)
             self._write_scan_info(file, scanned_atoms, new_start, start_angle-0.1,
                                   settings.scan_step_size)
+    def eda(self, file, job_name, settings, coords, atnums,
+            fragA_idx, fragB_idx,
+            fragA_charge=0, fragA_mult=1,
+            fragB_charge=0, fragB_mult=1):
+        """Write a two-fragment ($molecule ... -- ...) ALMO-EDA input."""
+        self._write_dimer_molecule(
+            file, job_name, atnums, coords,
+            fragA_idx, fragB_idx,
+            fragA_charge, fragA_mult,
+            fragB_charge, fragB_mult
+        )
+        # $rem: inherit global settings, then overlay EDA toggles
+        self._write_job_setting(file, job_name, settings, self.eda_rem, is_opt=False)
+        file.write('\n')  # room for optional $eda or other blocks if needed
 
     @staticmethod
     def _write_scan_info(file, scanned_atoms, start_angle, final_angle, scan_step_size):
@@ -377,6 +459,33 @@ class WriteQChem(WriteABC):
         file.write('\n$scan\n')
         file.write(f'  tors {a1} {a2} {a3} {a4} {start_angle:.3f} {final_angle:.3f} '
                    f'{scan_step_size:.2f}\n')
+        file.write('$end\n\n')
+        @staticmethod
+    def _write_dimer_molecule(self, file, job_name, atnums, coords,
+                              fragA_idx, fragB_idx,
+                              fragA_charge, fragA_mult,
+                              fragB_charge, fragB_mult):
+        """$molecule with two fragments. System charge/mult auto-sum if you like, but
+        Q-Chem permits per-fragment spec via '--' blocks which is what EDA wants."""
+        file.write('$comment\n')
+        file.write(f'  Q-Force generated EDA input for: {job_name}\n')
+        file.write('$end\n\n')
+
+        file.write('$molecule\n')
+        # EDA dimer: specify fragments explicitly
+        file.write('0 1')
+        file.write(f'  {fragA_charge} {fragA_mult}\n')
+        for i in fragA_idx:
+            elem = ATOM_SYM[atnums[i]]
+            x, y, z = coords[i]
+            file.write(f'{elem:>3s} {x:>12.6f} {y:>12.6f} {z:>12.6f}\n')
+
+        file.write('--\n')
+        file.write(f'  {fragB_charge} {fragB_mult}\n')
+        for i in fragB_idx:
+            elem = ATOM_SYM[atnums[i]]
+            x, y, z = coords[i]
+            file.write(f'{elem:>3s} {x:>12.6f} {y:>12.6f} {z:>12.6f}\n')
         file.write('$end\n\n')
 
     @staticmethod
